@@ -15,16 +15,35 @@ pipeline {
     }
 
     environment {
-        TF_VAR_jenkins_vpc_id         = 'vpc-0af8a25e9cd186c09'
-        TF_VAR_jenkins_vpc_cidr       = '172.31.0.0/16'
-        TF_VAR_jenkins_route_table_id = 'rtb-02b2d494f70e566bf'
-        TF_VAR_jenkins_security_group_id = 'sg-0b3faa0ddf7d5e769'
+        AWS_DEFAULT_REGION = 'ap-southeast-2'
+
+        TF_VAR_jenkins_vpc_id              = 'vpc-0af8a25e9cd186c09'
+        TF_VAR_jenkins_vpc_cidr            = '172.31.0.0/16'
+        TF_VAR_jenkins_route_table_id      = 'rtb-02b2d494f70e566bf'
+        TF_VAR_jenkins_security_group_id   = 'sg-0b3faa0ddf7d5e769'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
+            }
+        }
+
+        stage('Verify AWS Identity') {
+            steps {
+                sh '''
+                    echo "=================================="
+                    echo "       AWS IDENTITY CHECK"
+                    echo "=================================="
+
+                    aws sts get-caller-identity \
+                        --query '{Account:Account,Arn:Arn}' \
+                        --output table
+
+                    echo "AWS Region: $AWS_DEFAULT_REGION"
+                '''
             }
         }
 
@@ -57,9 +76,17 @@ pipeline {
             steps {
                 script {
                     if (params.ACTION == 'DESTROY') {
-                        sh 'terraform plan -destroy -input=false -out=tfplan'
+                        sh '''
+                            terraform plan -destroy \
+                                -input=false \
+                                -out=tfplan
+                        '''
                     } else {
-                        sh 'terraform plan -input=false -out=tfplan'
+                        sh '''
+                            terraform plan \
+                                -input=false \
+                                -out=tfplan
+                        '''
                     }
                 }
             }
@@ -74,9 +101,11 @@ pipeline {
         stage('Terraform Apply') {
             when {
                 expression {
-                    params.ACTION == 'APPLY' || params.ACTION == 'DESTROY'
+                    params.ACTION == 'APPLY' ||
+                    params.ACTION == 'DESTROY'
                 }
             }
+
             steps {
                 sh 'terraform apply -input=false tfplan'
             }
@@ -85,7 +114,10 @@ pipeline {
 
     post {
         always {
-            archiveArtifacts artifacts: 'tfplan', allowEmptyArchive: true
+            archiveArtifacts(
+                artifacts: 'tfplan',
+                allowEmptyArchive: true
+            )
         }
     }
 }
