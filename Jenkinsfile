@@ -71,19 +71,6 @@ pipeline {
             }
         }
 
-        stage('Approval') {
-            when {
-                expression {
-                    params.ACTION == 'APPLY' || params.ACTION == 'DESTROY'
-                }
-            }
-            steps {
-                timeout(time: 30, unit: 'MINUTES') {
-                    input message: "Approve Terraform ${params.ACTION} for kubeadm-ec2?"
-                }
-            }
-        }
-
         stage('Terraform Apply') {
             when {
                 expression {
