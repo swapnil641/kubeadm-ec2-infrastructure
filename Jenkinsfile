@@ -17,10 +17,12 @@ pipeline {
     environment {
         AWS_DEFAULT_REGION = 'ap-southeast-2'
 
-        TF_VAR_jenkins_vpc_id              = 'vpc-0af8a25e9cd186c09'
-        TF_VAR_jenkins_vpc_cidr            = '172.31.0.0/16'
-        TF_VAR_jenkins_route_table_id      = 'rtb-02b2d494f70e566bf'
-        TF_VAR_jenkins_security_group_id   = 'sg-0b3faa0ddf7d5e769'
+        TF_VAR_instance_type = 't3.small'
+
+        TF_VAR_jenkins_vpc_id = 'vpc-0af8a25e9cd186c09'
+        TF_VAR_jenkins_vpc_cidr = '172.31.0.0/16'
+        TF_VAR_jenkins_route_table_id = 'rtb-02b2d494f70e566bf'
+        TF_VAR_jenkins_security_group_id = 'sg-0b3faa0ddf7d5e769'
     }
 
     stages {
@@ -43,6 +45,7 @@ pipeline {
                         --output table
 
                     echo "AWS Region: $AWS_DEFAULT_REGION"
+                    echo "EC2 Instance Type: $TF_VAR_instance_type"
                 '''
             }
         }
@@ -51,11 +54,11 @@ pipeline {
             steps {
                 sh '''
                     terraform init -input=false -reconfigure \
-                      -backend-config="bucket=java-microservice-terraform-state-828874705664" \
-                      -backend-config="key=kubeadm-ec2/dev/terraform.tfstate" \
-                      -backend-config="region=ap-southeast-2" \
-                      -backend-config="encrypt=true" \
-                      -backend-config="use_lockfile=true"
+                        -backend-config="bucket=java-microservice-terraform-state-828874705664" \
+                        -backend-config="key=kubeadm-ec2/dev/terraform.tfstate" \
+                        -backend-config="region=ap-southeast-2" \
+                        -backend-config="encrypt=true" \
+                        -backend-config="use_lockfile=true"
                 '''
             }
         }
@@ -77,7 +80,8 @@ pipeline {
                 script {
                     if (params.ACTION == 'DESTROY') {
                         sh '''
-                            terraform plan -destroy \
+                            terraform plan \
+                                -destroy \
                                 -input=false \
                                 -out=tfplan
                         '''
@@ -105,7 +109,6 @@ pipeline {
                     params.ACTION == 'DESTROY'
                 }
             }
-
             steps {
                 sh 'terraform apply -input=false tfplan'
             }
