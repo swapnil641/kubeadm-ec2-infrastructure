@@ -50,6 +50,37 @@ pipeline {
             }
         }
 
+        stage('Check Kubernetes Server Connection') {
+            when {
+                expression { params.ACTION == 'PLAN' }
+            }
+            steps {
+                sh '''
+                    echo "Checking connection to Kubernetes EC2..."
+
+                    python3 - <<'PY'
+import socket
+
+host = "10.20.1.108"
+port = 22
+
+try:
+    connection = socket.create_connection(
+        (host, port),
+        timeout=5
+    )
+    connection.close()
+    print("SUCCESS: Jenkins can reach Kubernetes EC2 on port 22.")
+
+except Exception as error:
+    print("FAILED: Jenkins cannot reach Kubernetes EC2.")
+    print(error)
+    exit(1)
+PY
+                '''
+            }
+        }
+
         stage('Terraform Init') {
             steps {
                 sh '''
