@@ -157,9 +157,10 @@ PY
                 sh '''
                     set -e
 
-                    KEY_FILE="$(mktemp)"
+                    KEY_DIR="$(mktemp -d)"
+                    KEY_FILE="$KEY_DIR/id_ed25519"
 
-                    trap 'rm -f "$KEY_FILE" "$KEY_FILE.pub"' EXIT
+                    trap 'rm -rf "$KEY_DIR"' EXIT
 
                     echo "Generating temporary SSH key..."
 
