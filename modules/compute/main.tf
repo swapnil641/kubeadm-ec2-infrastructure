@@ -5,15 +5,9 @@ locals {
       role         = "control-plane"
       subnet_index = 0
     }
-
-    worker-1 = {
-      name         = "kube-worker-1"
-      role         = "worker"
-      subnet_index = 1
-    }
   }
 }
-
+	
 resource "aws_instance" "kubernetes" {
   for_each = local.nodes
 
