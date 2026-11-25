@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -24,9 +23,6 @@ pipeline {
         TF_VAR_jenkins_vpc_cidr = '172.31.0.0/16'
         TF_VAR_jenkins_route_table_id = 'rtb-02b2d494f70e566bf'
         TF_VAR_jenkins_security_group_id = 'sg-0b3faa0ddf7d5e769'
-
-        K8S_INSTANCE_ID = 'i-0196254844c73f567'
-        K8S_PRIVATE_IP = '10.20.1.108'
     }
 
     stages {
@@ -40,6 +36,8 @@ pipeline {
         stage('Verify AWS Identity') {
             steps {
                 sh '''
+                    set -e
+
                     echo "=================================="
                     echo "       AWS IDENTITY CHECK"
                     echo "=================================="
@@ -50,37 +48,6 @@ pipeline {
 
                     echo "AWS Region: $AWS_DEFAULT_REGION"
                     echo "EC2 Instance Type: $TF_VAR_instance_type"
-                '''
-            }
-        }
-
-        stage('Check Kubernetes Server Connection') {
-            when {
-                expression { params.ACTION == 'PLAN' }
-            }
-            steps {
-                sh '''
-                    echo "Checking connection to Kubernetes EC2..."
-
-                    python3 - <<'PY'
-import socket
-
-host = "10.20.1.108"
-port = 22
-
-try:
-    connection = socket.create_connection(
-        (host, port),
-        timeout=5
-    )
-    connection.close()
-    print("SUCCESS: Jenkins can reach Kubernetes EC2 on port 22.")
-
-except Exception as error:
-    print("FAILED: Jenkins cannot reach Kubernetes EC2.")
-    print(error)
-    exit(1)
-PY
                 '''
             }
         }
@@ -149,47 +116,125 @@ PY
             }
         }
 
-        stage('Test EC2 Instance Connect') {
+        stage('Configure Kubernetes with Ansible') {
             when {
-                expression { params.ACTION == 'APPLY' }
+                expression {
+                    params.ACTION == 'APPLY'
+                }
             }
+
             steps {
-                sh '''
-                    set -e
+                withCredentials([
+                    string(
+                        credentialsId: 'github-release-token',
+                        variable: 'GITHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
 
-                    KEY_DIR="$(mktemp -d)"
-                    KEY_FILE="$KEY_DIR/id_ed25519"
+                        WORK_DIR="$(mktemp -d)"
+                        trap 'rm -rf "$WORK_DIR"' EXIT
 
-                    trap 'rm -rf "$KEY_DIR"' EXIT
+                        KEY_FILE="$WORK_DIR/id_ed25519"
 
-                    echo "Generating temporary SSH key..."
+                        echo "===================================="
+                        echo "   GETTING TERRAFORM OUTPUTS"
+                        echo "===================================="
 
-                    ssh-keygen -q -t ed25519 -N "" -f "$KEY_FILE"
+                        K8S_INSTANCE_ID=$(
+                            terraform output -json kubernetes_instance_ids |
+                            python3 -c '
+import json, sys
+print(json.load(sys.stdin)["control-plane"])
+'
+                        )
 
-                    echo "Getting EC2 availability zone..."
+                        K8S_PRIVATE_IP=$(
+                            terraform output -json kubernetes_private_ips |
+                            python3 -c '
+import json, sys
+print(json.load(sys.stdin)["control-plane"])
+'
+                        )
 
-                    AZ=$(aws ec2 describe-instances \
-                        --instance-ids "$K8S_INSTANCE_ID" \
-                        --query 'Reservations[0].Instances[0].Placement.AvailabilityZone' \
-                        --output text)
+                        echo "Instance ID: $K8S_INSTANCE_ID"
+                        echo "Private IP: $K8S_PRIVATE_IP"
 
-                    echo "Sending temporary SSH key..."
+                        echo "===================================="
+                        echo "   GENERATING TEMPORARY SSH KEY"
+                        echo "===================================="
 
-                    aws ec2-instance-connect send-ssh-public-key \
-                        --instance-id "$K8S_INSTANCE_ID" \
-                        --availability-zone "$AZ" \
-                        --instance-os-user ubuntu \
-                        --ssh-public-key "file://$KEY_FILE.pub"
+                        ssh-keygen -q -t ed25519 -N "" -f "$KEY_FILE"
 
-                    echo "Testing SSH authentication..."
+                        AZ=$(aws ec2 describe-instances \
+                            --instance-ids "$K8S_INSTANCE_ID" \
+                            --query 'Reservations[0].Instances[0].Placement.AvailabilityZone' \
+                            --output text)
 
-                    ssh -i "$KEY_FILE" \
-                        -o IdentitiesOnly=yes \
-                        -o StrictHostKeyChecking=accept-new \
-                        -o ConnectTimeout=10 \
-                        ubuntu@"$K8S_PRIVATE_IP" \
-                        'echo "SUCCESS: SSH login works!"; hostname; whoami'
-                '''
+                        echo "Availability Zone: $AZ"
+
+                        echo "===================================="
+                        echo "   CLONING ANSIBLE REPOSITORY"
+                        echo "===================================="
+
+                        cat > "$WORK_DIR/git-askpass.sh" <<'ASKPASS'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\n' 'swapnil641' ;;
+    *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+esac
+ASKPASS
+
+                        chmod 700 "$WORK_DIR/git-askpass.sh"
+
+                        export GIT_ASKPASS="$WORK_DIR/git-askpass.sh"
+                        export GIT_TERMINAL_PROMPT=0
+
+                        git clone \
+                            --branch main \
+                            https://github.com/swapnil641/kubernetes-ansible-configuration.git \
+                            "$WORK_DIR/kubernetes-ansible-configuration"
+
+                        ANSIBLE_DIR="$WORK_DIR/kubernetes-ansible-configuration"
+
+                        echo "===================================="
+                        echo "   GENERATING ANSIBLE INVENTORY"
+                        echo "===================================="
+
+                        cat > "$WORK_DIR/inventory.ini" <<EOF
+[kubernetes]
+control-plane ansible_host=$K8S_PRIVATE_IP ansible_user=ubuntu ansible_python_interpreter=/usr/bin/python3 ansible_ssh_private_key_file=$KEY_FILE ansible_ssh_common_args='-o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPersist=300s -o ControlPath=$WORK_DIR/ssh-%r@%h:%p'
+EOF
+
+                        echo "Ansible inventory generated."
+                        echo "Target: $K8S_PRIVATE_IP"
+
+                        echo "===================================="
+                        echo "   AUTHORIZING EC2 CONNECTION"
+                        echo "===================================="
+
+                        aws ec2-instance-connect send-ssh-public-key \
+                            --instance-id "$K8S_INSTANCE_ID" \
+                            --availability-zone "$AZ" \
+                            --instance-os-user ubuntu \
+                            --ssh-public-key "file://$KEY_FILE.pub"
+
+                        echo "===================================="
+                        echo "   RUNNING ANSIBLE PLAYBOOK"
+                        echo "===================================="
+
+                        ANSIBLE_CONFIG="$ANSIBLE_DIR/ansible.cfg" \
+                            ansible-playbook \
+                            -i "$WORK_DIR/inventory.ini" \
+                            "$ANSIBLE_DIR/playbooks/configure-kubernetes.yml"
+
+                        echo "===================================="
+                        echo "   ANSIBLE CONFIGURATION COMPLETE"
+                        echo "===================================="
+                    '''
+                }
             }
         }
     }
