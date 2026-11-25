@@ -61,3 +61,15 @@ resource "aws_iam_instance_profile" "worker" {
   name = "${var.project_name}-${var.environment}-worker-profile"
   role = aws_iam_role.worker.name
 }
+
+# SSM access for control-plane
+resource "aws_iam_role_policy_attachment" "control_plane_ssm" {
+  role       = aws_iam_role.control_plane.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# SSM access for workers
+resource "aws_iam_role_policy_attachment" "worker_ssm" {
+  role       = aws_iam_role.worker.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
