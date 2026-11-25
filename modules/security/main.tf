@@ -1,0 +1,66 @@
+resource "aws_security_group" "kubernetes" {
+  name        = "${var.project_name}-${var.environment}-sg"
+  description = "Security group for Kubernetes master and worker nodes"
+  vpc_id      = var.vpc_id
+
+  ingress {
+    description     = "SSH from existing Jenkins server"
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [var.jenkins_security_group_id]
+  }
+
+  ingress {
+    description     = "Kubernetes API from existing Jenkins server"
+    from_port       = 6443
+    to_port         = 6443
+    protocol        = "tcp"
+    security_groups = [var.jenkins_security_group_id]
+  }
+
+  ingress {
+    description = "Kubernetes API between cluster nodes"
+    from_port   = 6443
+    to_port     = 6443
+    protocol    = "tcp"
+    self        = true
+  }
+
+  ingress {
+    description = "etcd communication between cluster nodes"
+    from_port   = 2379
+    to_port     = 2380
+    protocol    = "tcp"
+    self        = true
+  }
+
+  ingress {
+    description = "Kubelet API between cluster nodes"
+    from_port   = 10250
+    to_port     = 10250
+    protocol    = "tcp"
+    self        = true
+  }
+
+  ingress {
+    description = "Calico VXLAN between cluster nodes"
+    from_port   = 4789
+    to_port     = 4789
+    protocol    = "udp"
+    self        = true
+  }
+
+  egress {
+    description = "Outbound access"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "${var.project_name}-${var.environment}-sg"
+    Environment = var.environment
+  }
+}
