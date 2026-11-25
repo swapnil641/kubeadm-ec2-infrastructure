@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -23,6 +24,9 @@ pipeline {
         TF_VAR_jenkins_vpc_cidr = '172.31.0.0/16'
         TF_VAR_jenkins_route_table_id = 'rtb-02b2d494f70e566bf'
         TF_VAR_jenkins_security_group_id = 'sg-0b3faa0ddf7d5e769'
+
+        K8S_INSTANCE_ID = 'i-0196254844c73f567'
+        K8S_PRIVATE_IP = '10.20.1.108'
     }
 
     stages {
@@ -142,6 +146,49 @@ PY
             }
             steps {
                 sh 'terraform apply -input=false tfplan'
+            }
+        }
+
+        stage('Test EC2 Instance Connect') {
+            when {
+                expression { params.ACTION == 'APPLY' }
+            }
+            steps {
+                sh '''
+                    set -e
+
+                    KEY_FILE="$(mktemp)"
+
+                    trap 'rm -f "$KEY_FILE" "$KEY_FILE.pub"' EXIT
+
+                    echo "Generating temporary SSH key..."
+
+                    ssh-keygen -q -t ed25519 -N "" -f "$KEY_FILE"
+
+                    echo "Getting EC2 availability zone..."
+
+                    AZ=$(aws ec2 describe-instances \
+                        --instance-ids "$K8S_INSTANCE_ID" \
+                        --query 'Reservations[0].Instances[0].Placement.AvailabilityZone' \
+                        --output text)
+
+                    echo "Sending temporary SSH key..."
+
+                    aws ec2-instance-connect send-ssh-public-key \
+                        --instance-id "$K8S_INSTANCE_ID" \
+                        --availability-zone "$AZ" \
+                        --instance-os-user ubuntu \
+                        --ssh-public-key "file://$KEY_FILE.pub"
+
+                    echo "Testing SSH authentication..."
+
+                    ssh -i "$KEY_FILE" \
+                        -o IdentitiesOnly=yes \
+                        -o StrictHostKeyChecking=accept-new \
+                        -o ConnectTimeout=10 \
+                        ubuntu@"$K8S_PRIVATE_IP" \
+                        'echo "SUCCESS: SSH login works!"; hostname; whoami'
+                '''
             }
         }
     }
