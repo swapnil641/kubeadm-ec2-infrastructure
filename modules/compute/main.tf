@@ -7,7 +7,7 @@ locals {
     }
   }
 }
-	
+
 resource "aws_instance" "kubernetes" {
   for_each = local.nodes
 
