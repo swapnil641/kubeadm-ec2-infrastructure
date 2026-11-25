@@ -11,12 +11,6 @@ locals {
       role         = "worker"
       subnet_index = 1
     }
-
-    worker-2 = {
-      name         = "kube-worker-2"
-      role         = "worker"
-      subnet_index = 0
-    }
   }
 }
 
