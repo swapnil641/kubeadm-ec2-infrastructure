@@ -17,8 +17,7 @@ pipeline {
 
     environment {
         AWS_DEFAULT_REGION = 'ap-southeast-2'
-
-        TF_VAR_instance_type = 't3.small'
+        
 
         TF_VAR_jenkins_vpc_id = 'vpc-0af8a25e9cd186c09'
         TF_VAR_jenkins_vpc_cidr = '172.31.0.0/16'
