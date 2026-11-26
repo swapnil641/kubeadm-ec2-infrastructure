@@ -104,6 +104,23 @@ pipeline {
             }
         }
 
+        stage('Approve Terraform Operation') {
+            when {
+                expression {
+                    params.ACTION == 'APPLY' ||
+                    params.ACTION == 'DESTROY'
+                }
+            }
+            steps {
+                script {
+                    input(
+                        message: "Review the Terraform plan above. Approve ${params.ACTION}?",
+                        ok: "Approve ${params.ACTION}"
+                    )
+                }
+            }
+        }
+
         stage('Terraform Apply') {
             when {
                 expression {
@@ -128,6 +145,11 @@ pipeline {
                     string(
                         credentialsId: 'github-release-token',
                         variable: 'GITHUB_TOKEN'
+                    ),
+                    sshUserPrivateKey(
+                        credentialsId: 'java-microservice-ssh-key',
+                        keyFileVariable: 'SSH_KEY_FILE',
+                        usernameVariable: 'SSH_USER'
                     )
                 ]) {
                     sh '''
@@ -136,8 +158,6 @@ pipeline {
 
                         WORK_DIR="$(mktemp -d)"
                         trap 'rm -rf "$WORK_DIR"' EXIT
-
-                        KEY_FILE="$WORK_DIR/id_ed25519"
 
                         echo "===================================="
                         echo "   GETTING TERRAFORM OUTPUTS"
@@ -161,19 +181,7 @@ print(json.load(sys.stdin)["control-plane"])
 
                         echo "Instance ID: $K8S_INSTANCE_ID"
                         echo "Private IP: $K8S_PRIVATE_IP"
-
-                        echo "===================================="
-                        echo "   GENERATING TEMPORARY SSH KEY"
-                        echo "===================================="
-
-                        ssh-keygen -q -t ed25519 -N "" -f "$KEY_FILE"
-
-                        AZ=$(aws ec2 describe-instances \
-                            --instance-ids "$K8S_INSTANCE_ID" \
-                            --query 'Reservations[0].Instances[0].Placement.AvailabilityZone' \
-                            --output text)
-
-                        echo "Availability Zone: $AZ"
+                        echo "SSH User: $SSH_USER"
 
                         echo "===================================="
                         echo "   CLONING ANSIBLE REPOSITORY"
@@ -197,7 +205,12 @@ ASKPASS
                             https://github.com/swapnil641/kubernetes-ansible-configuration.git \
                             "$WORK_DIR/kubernetes-ansible-configuration"
 
+                        unset GIT_ASKPASS
+                        unset GIT_TERMINAL_PROMPT
+
                         ANSIBLE_DIR="$WORK_DIR/kubernetes-ansible-configuration"
+
+                        test -f "$ANSIBLE_DIR/playbooks/configure-kubernetes.yml"
 
                         echo "===================================="
                         echo "   GENERATING ANSIBLE INVENTORY"
@@ -205,21 +218,43 @@ ASKPASS
 
                         cat > "$WORK_DIR/inventory.ini" <<EOF
 [kubernetes]
-control-plane ansible_host=$K8S_PRIVATE_IP ansible_user=ubuntu ansible_python_interpreter=/usr/bin/python3 ansible_ssh_private_key_file=$KEY_FILE ansible_ssh_common_args='-o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPersist=300s -o ControlPath=$WORK_DIR/ssh-%r@%h:%p'
+control-plane ansible_host=$K8S_PRIVATE_IP ansible_user=$SSH_USER ansible_python_interpreter=/usr/bin/python3 ansible_ssh_private_key_file=$SSH_KEY_FILE ansible_ssh_common_args='-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$WORK_DIR/known_hosts'
 EOF
 
                         echo "Ansible inventory generated."
                         echo "Target: $K8S_PRIVATE_IP"
 
                         echo "===================================="
-                        echo "   AUTHORIZING EC2 CONNECTION"
+                        echo "   TESTING SSH CONNECTION"
                         echo "===================================="
 
-                        aws ec2-instance-connect send-ssh-public-key \
-                            --instance-id "$K8S_INSTANCE_ID" \
-                            --availability-zone "$AZ" \
-                            --instance-os-user ubuntu \
-                            --ssh-public-key "file://$KEY_FILE.pub"
+                        SSH_CONNECTED=false
+
+                        for attempt in $(seq 1 30); do
+
+                            if ssh \
+                                -i "$SSH_KEY_FILE" \
+                                -o IdentitiesOnly=yes \
+                                -o BatchMode=yes \
+                                -o ConnectTimeout=5 \
+                                -o StrictHostKeyChecking=accept-new \
+                                -o UserKnownHostsFile="$WORK_DIR/known_hosts" \
+                                "$SSH_USER@$K8S_PRIVATE_IP" \
+                                'hostname'; then
+
+                                SSH_CONNECTED=true
+                                break
+                            fi
+
+                            echo "SSH not ready. Attempt $attempt/30"
+                            sleep 10
+                        done
+
+                        if [ "$SSH_CONNECTED" != "true" ]; then
+                            echo "ERROR: SSH connection failed."
+                            echo "Check the Jenkins SSH credential and EC2 configuration."
+                            exit 1
+                        fi
 
                         echo "===================================="
                         echo "   RUNNING ANSIBLE PLAYBOOK"
