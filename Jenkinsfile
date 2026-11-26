@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -103,16 +104,6 @@ pipeline {
                 sh 'terraform show -no-color tfplan'
             }
         }
-        
-            steps {
-                script {
-                    input(
-                        message: "Review the Terraform plan above. Approve ${params.ACTION}?",
-                        ok: "Approve ${params.ACTION}"
-                    )
-                }
-            }
-        }
 
         stage('Terraform Apply') {
             when {
@@ -172,6 +163,9 @@ print(json.load(sys.stdin)["control-plane"])
 '
                         )
 
+                        test -n "$K8S_INSTANCE_ID"
+                        test -n "$K8S_PRIVATE_IP"
+
                         echo "Instance ID: $K8S_INSTANCE_ID"
                         echo "Private IP: $K8S_PRIVATE_IP"
                         echo "SSH User: $SSH_USER"
@@ -183,8 +177,8 @@ print(json.load(sys.stdin)["control-plane"])
                         cat > "$WORK_DIR/git-askpass.sh" <<'ASKPASS'
 #!/bin/sh
 case "$1" in
-    *Username*) printf '%s\n' 'swapnil641' ;;
-    *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+    *Username*) printf '%s\\n' 'swapnil641' ;;
+    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
 esac
 ASKPASS
 
