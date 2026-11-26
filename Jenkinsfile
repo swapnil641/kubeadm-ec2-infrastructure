@@ -103,14 +103,7 @@ pipeline {
                 sh 'terraform show -no-color tfplan'
             }
         }
-
-        stage('Approve Terraform Operation') {
-            when {
-                expression {
-                    params.ACTION == 'APPLY' ||
-                    params.ACTION == 'DESTROY'
-                }
-            }
+        
             steps {
                 script {
                     input(
