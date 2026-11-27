@@ -4,11 +4,15 @@ resource "aws_security_group" "kubernetes" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description     = "SSH from existing Jenkins server"
-    from_port       = 22
-    to_port         = 22
-    protocol        = "tcp"
-    security_groups = [var.jenkins_security_group_id]
+    description = "SSH from Jenkins controller and temporary Java agents"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+
+    security_groups = [
+      var.jenkins_security_group_id,
+      var.java_agent_security_group_id
+    ]
   }
 
   ingress {

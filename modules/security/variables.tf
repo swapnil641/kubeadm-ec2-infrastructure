@@ -17,3 +17,8 @@ variable "jenkins_security_group_id" {
   description = "Existing Jenkins security group ID"
   type        = string
 }
+
+variable "java_agent_security_group_id" {
+  description = "Existing temporary Jenkins Java agent security group ID"
+  type        = string
+}

@@ -20,10 +20,11 @@ module "network" {
 module "security" {
   source = "./modules/security"
 
-  project_name              = var.project_name
-  environment               = var.environment
-  vpc_id                    = module.network.vpc_id
-  jenkins_security_group_id = var.jenkins_security_group_id
+  project_name                 = var.project_name
+  environment                  = var.environment
+  vpc_id                       = module.network.vpc_id
+  jenkins_security_group_id    = var.jenkins_security_group_id
+  java_agent_security_group_id = "sg-0f21297ed7aeb4e1d"
 }
 
 # Create IAM role and instance profile for Kubernetes EC2 nodes
