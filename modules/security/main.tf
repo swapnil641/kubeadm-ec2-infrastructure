@@ -55,6 +55,22 @@ resource "aws_security_group" "kubernetes" {
     self        = true
   }
 
+    ingress {
+    description = "Public access to Hello microservice"
+    from_port   = 30081
+    to_port     = 30081
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "Public access to User microservice"
+    from_port   = 30082
+    to_port     = 30082
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
   egress {
     description = "Outbound access"
     from_port   = 0
