@@ -55,7 +55,7 @@ resource "aws_security_group" "kubernetes" {
     self        = true
   }
 
-    ingress {
+  ingress {
     description = "Public access to Hello microservice"
     from_port   = 30081
     to_port     = 30081
