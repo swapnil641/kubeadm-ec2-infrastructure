@@ -17,7 +17,6 @@ pipeline {
 
     environment {
         AWS_DEFAULT_REGION = 'ap-southeast-2'
-        
 
         TF_VAR_jenkins_vpc_id = 'vpc-0af8a25e9cd186c09'
         TF_VAR_jenkins_vpc_cidr = '172.31.0.0/16'
@@ -197,6 +196,7 @@ ASKPASS
                         ANSIBLE_DIR="$WORK_DIR/kubernetes-ansible-configuration"
 
                         test -f "$ANSIBLE_DIR/playbooks/configure-kubernetes.yml"
+                        test -f "$ANSIBLE_DIR/playbooks/deploy-monitoring.yml"
 
                         echo "===================================="
                         echo "   GENERATING ANSIBLE INVENTORY"
@@ -243,7 +243,7 @@ EOF
                         fi
 
                         echo "===================================="
-                        echo "   RUNNING ANSIBLE PLAYBOOK"
+                        echo "   CONFIGURING KUBERNETES"
                         echo "===================================="
 
                         ANSIBLE_CONFIG="$ANSIBLE_DIR/ansible.cfg" \
@@ -252,7 +252,16 @@ EOF
                             "$ANSIBLE_DIR/playbooks/configure-kubernetes.yml"
 
                         echo "===================================="
-                        echo "   ANSIBLE CONFIGURATION COMPLETE"
+                        echo "   DEPLOYING PROMETHEUS AND GRAFANA"
+                        echo "===================================="
+
+                        ANSIBLE_CONFIG="$ANSIBLE_DIR/ansible.cfg" \
+                            ansible-playbook \
+                            -i "$WORK_DIR/inventory.ini" \
+                            "$ANSIBLE_DIR/playbooks/deploy-monitoring.yml"
+
+                        echo "===================================="
+                        echo "   KUBERNETES AND MONITORING COMPLETE"
                         echo "===================================="
                     '''
                 }
